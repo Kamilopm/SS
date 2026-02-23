@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🎓 Escáner Labor Social - Liceo Alejandro de Humboldt</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: linear-gradient(135deg, #1a73e8 0%, #0d47a1 100%);
+      min-height: 100vh;
+      padding: 20px;
+    }
+    .container {
+      max-width: 500px;
+      margin: 0 auto;
+      background: white;
+      border-radius: 20px;
+      padding: 30px;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+    }
+    .header {
+      text-align: center;
+      margin-bottom: 30px;
+    }
+    .header h1 {
+      color: #1a73e8;
+      font-size: 24px;
+      margin-bottom: 5px;
+    }
+    .header p {
+      color: #666;
+      font-size: 14px;
+    }
+    #reader {
+      width: 100%;
+      border-radius: 15px;
+      overflow: hidden;
+      margin-bottom: 20px;
+    }
+    .status {
+      text-align: center;
+      padding: 15px;
+      border-radius: 10px;
+      margin-bottom: 20px;
+      font-weight: bold;
+    }
+    .status.waiting { background: #fff3e0; color: #e65100; }
+    .status.success { background: #e8f5e9; color: #2e7d32; }
+    .status.error { background: #ffebee; color: #c62828; }
+    .student-info {
+      display: none;
+      text-align: center;
+      padding: 20px;
+      background: #f5f5f5;
+      border-radius: 15px;
+      margin-bottom: 20px;
+    }
+    .student-info img {
+      width: 120px;
+      height: 120px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 4px solid #1a73e8;
+      margin-bottom: 15px;
+    }
+    .student-info h3 {
+      color: #333;
+      margin-bottom: 5px;
+    }
+    .student-info p {
+      color: #666;
+      font-size: 14px;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 15px;
+      margin-bottom: 20px;
+    }
+    .stat-card {
+      background: #1a73e8;
+      color: white;
+      padding: 20px;
+      border-radius: 15px;
+      text-align: center;
+    }
+    .stat-card h4 {
+      font-size: 28px;
+      margin-bottom: 5px;
+    }
+    .stat-card p {
+      font-size: 12px;
+      opacity: 0.9;
+    }
+    .btn {
+      width: 100%;
+      padding: 15px;
+      border: none;
+      border-radius: 10px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      margin-bottom: 10px;
+      transition: transform 0.2s;
+    }
+    .btn:hover { transform: scale(1.02); }
+    .btn-dashboard {
+      background: #4caf50;
+      color: white;
+    }
+    .btn-restart {
+      background: #ff9800;
+      color: white;
+    }
+    .loading {
+      text-align: center;
+      padding: 20px;
+      color: #666;
+    }
+    .spinner {
+      border: 4px solid #f3f3f3;
+      border-top: 4px solid #1a73e8;
+      border-radius: 50%;
+      width: 40px;
+      height: 40px;
+      animation: spin 1s linear infinite;
+      margin: 0 auto 15px;
+    }
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>🎓 Liceo Alejandro de Humboldt</h1>
+      <p>Sistema de Asistencia - Labor Social</p>
+    </div>
+
+    <div id="reader"></div>
+
+    <div id="status" class="status waiting">
+      📷 Apunta al código QR del estudiante
+    </div>
+
+    <div id="studentInfo" class="student-info">
+      <img id="studentPhoto" src="" alt="Foto estudiante">
+      <h3 id="studentName">Nombre del Estudiante</h3>
+      <p>ID: <span id="studentId">000000</span></p>
+      <p style="margin-top: 10px; font-size: 12px; color: #666;">
+        🔍 Verifica que la foto coincida con la persona
+      </p>
+    </div>
+
+    <div class="stats">
+      <div class="stat-card">
+        <h4 id="asistenciasHoy">0</h4>
+        <p>Asistencias Hoy</p>
+      </div>
+      <div class="stat-card">
+        <h4 id="totalEstudiantes">0</h4>
+        <p>Total Estudiantes</p>
+      </div>
+    </div>
+
+    <button class="btn btn-dashboard" onclick="window.open('dashboard.html', '_blank')">
+      📊 Abrir Dashboard
+    </button>
+    <button class="btn btn-restart" onclick="reiniciarEscanner()">
+      🔄 Reiniciar Escáner
+    </button>
+
+    <div class="loading" id="loading" style="display: none;">
+      <div class="spinner"></div>
+      <p>⏳ Procesando...</p>
+    </div>
+  </div>
+
+  <script>
+    // ========================================================================
+    // CONFIGURACIÓN - CAMBIA ESTO CON TU URL DE GOOGLE APPS SCRIPT
+    // ========================================================================
+    const API_URL = "https://script.google.com/macros/s/TU_ID_DE_WEB_APP_AQUI/exec";
+    // ========================================================================
+
+    let html5QrcodeScanner = null;
+    let escanerBloqueado = false;
+    let asistenciasHoyCount = 0;
+
+    // Inicializar escáner
+    function iniciarEscanner() {
+      html5QrcodeScanner = new Html5QrcodeScanner(
+        "reader",
+        { fps: 10, qrbox: { width: 250, height: 250 } },
+        false
+      );
+      html5QrcodeScanner.render(onScanSuccess, onScanFailure);
+      cargarDatosDashboard();
+    }
+
+    // Éxito al escanear
+    function onScanSuccess(decodedText, decodedResult) {
+      if (escanerBloqueado) return;
+      
+      escanerBloqueado = true;
+      document.getElementById('status').className = 'status waiting';
+      document.getElementById('status').innerHTML = '⏳ Procesando...';
+      document.getElementById('loading').style.display = 'block';
+
+      // Guardar asistencia
+      fetch(API_URL, {
+        method: 'POST',
+        body: JSON.stringify({
+          accion: 'guardarAsistencia',
+          idEstudiante: decodedText,
+          docente: 'web-externa'
+        })
+      })
+      .then(response => response.json())
+      .then(data => {
+        document.getElementById('loading').style.display = 'none';
+        
+        if (data.status === 'OK') {
+          document.getElementById('status').className = 'status success';
+          document.getElementById('status').innerHTML = '✅ ' + data.mensaje;
+          mostrarEstudiante(data);
+          asistenciasHoyCount++;
+          document.getElementById('asistenciasHoy').textContent = asistenciasHoyCount;
+        } else if (data.status === 'DUPLICADO') {
+          document.getElementById('status').className = 'status error';
+          document.getElementById('status').innerHTML = '⚠️ ' + data.mensaje;
+          mostrarEstudiante(data);
+        } else {
+          document.getElementById('status').className = 'status error';
+          document.getElementById('status').innerHTML = '❌ Error: ' + (data.error || 'Desconocido');
+        }
+
+        // Desbloquear después de 5 segundos
+        setTimeout(() => {
+          escanerBloqueado = false;
+          document.getElementById('status').className = 'status waiting';
+          document.getElementById('status').innerHTML = '📷 Apunta al código QR del estudiante';
+          document.getElementById('studentInfo').style.display = 'none';
+        }, 5000);
+      })
+      .catch(error => {
+        document.getElementById('loading').style.display = 'none';
+        document.getElementById('status').className = 'status error';
+        document.getElementById('status').innerHTML = '❌ Error de conexión';
+        console.error('Error:', error);
+        
+        setTimeout(() => {
+          escanerBloqueado = false;
+          document.getElementById('status').className = 'status waiting';
+          document.getElementById('status').innerHTML = '📷 Apunta al código QR del estudiante';
+        }, 5000);
+      });
+    }
+
+    // Fallo al escanear
+    function onScanFailure(error) {
+      // Ignorar errores menores del escáner
+    }
+
+    // Mostrar información del estudiante
+    function mostrarEstudiante(data) {
+      const studentInfo = document.getElementById('studentInfo');
+      const studentPhoto = document.getElementById('studentPhoto');
+      const studentName = document.getElementById('studentName');
+      const studentId = document.getElementById('studentId');
+
+      studentName.textContent = data.nombre || 'Desconocido';
+      studentId.textContent = data.idEstudiante || '---';
+      
+      if (data.foto) {
+        studentPhoto.src = data.foto;
+        studentPhoto.style.display = 'block';
+      } else {
+        studentPhoto.style.display = 'none';
+      }
+
+      studentInfo.style.display = 'block';
+    }
+
+    // Cargar datos del dashboard
+    function cargarDatosDashboard() {
+      fetch(API_URL + '?accion=obtenerDatosDashboard')
+        .then(response => response.json())
+        .then(data => {
+          if (data.status === 'OK') {
+            document.getElementById('asistenciasHoy').textContent = data.asistenciasHoy;
+            document.getElementById('totalEstudiantes').textContent = data.totalEstudiantes;
+            asistenciasHoyCount = data.asistenciasHoy;
+          }
+        })
+        .catch(error => console.error('Error cargando dashboard:', error));
+    }
+
+    // Reiniciar escáner
+    function reiniciarEscanner() {
+      if (html5QrcodeScanner) {
+        html5QrcodeScanner.clear();
+      }
+      document.getElementById('studentInfo').style.display = 'none';
+      document.getElementById('status').className = 'status waiting';
+      document.getElementById('status').innerHTML = '📷 Apunta al código QR del estudiante';
+      iniciarEscanner();
+    }
+
+    // Iniciar al cargar
+    window.addEventListener('load', iniciarEscanner);
+  </script>
+</body>
+</html>
